@@ -1,0 +1,6 @@
+{
+  "name": "AetherDSP Studio",
+  "description": "Procedural white noise and multi-layer ambient sound workstation with 1m-12h duration control, WAV/FFmpeg rendering pipeline, 16:9 YouTube cover studio, and Gemini SEO generator.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
