@@ -1,0 +1,14 @@
+node_modules
+dist
+build
+coverage
+.git
+.gitignore
+.aistudio
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+docker-compose*.yml
+DEPLOY_COOLIFY.md

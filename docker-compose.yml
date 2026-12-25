@@ -1,0 +1,26 @@
+services:
+  aetherdsp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    expose:
+      - "3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      # Coolify automatically sets domain routing; set APP_URL to your public URL
+      # (e.g. https://studio.example.com) so MCP render links use your domain.
+      APP_URL: ${APP_URL:-}
+      # Optional: only needed if you use Google Gemini inside YouTube SEO Studio.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # Optional: set a secret Bearer token to protect the /mcp endpoint on public domains.
+      MCP_API_KEY: ${MCP_API_KEY:-}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
