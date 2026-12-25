@@ -12,9 +12,12 @@ import { YouTubeStudioView } from "./components/YouTubeStudioView";
 import { I18N } from "./data/i18n";
 import { BUILT_IN_RECIPES, ENGINE_MAP } from "./data/presets";
 import type {
+  AiProviderKind,
   AiSettingsPayload,
+  ClientOpenAiProfile,
   EngineType,
   Language,
+  OpenAiCompatPreset,
   SoundLayer,
   SoundRecipe,
   StudioTab,
@@ -23,7 +26,104 @@ import { clampDuration } from "./utils/format";
 
 const STORAGE_RECIPES_KEY = "aetherdsp_saved_recipes_v1";
 const STORAGE_LANG_KEY = "aetherdsp_lang_v1";
-const STORAGE_COMPAT_PROFILES_KEY = "aetherdsp_compat_profiles_v1";
+const STORAGE_AI_SETTINGS_KEY = "aetherdsp_ai_settings_v2";
+const LEGACY_COMPAT_PROFILES_KEY = "aetherdsp_compat_profiles_v1";
+
+interface LocalAiSettingsStore {
+  defaultProvider: AiProviderKind;
+  defaultGeminiModel: string;
+  defaultOpenAiProfileId: string | null;
+  profiles: ClientOpenAiProfile[];
+}
+
+const DEFAULT_GEMINI_MODELS = [
+  { id: "gemini-helium", label: "Gemini Helium (Recommended)" },
+  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash Lite" },
+];
+
+function loadLocalAiSettings(): LocalAiSettingsStore {
+  try {
+    const raw = localStorage.getItem(STORAGE_AI_SETTINGS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<LocalAiSettingsStore>;
+      const profiles: ClientOpenAiProfile[] = Array.isArray(parsed.profiles)
+        ? parsed.profiles
+            .filter((p) => p && typeof p.baseUrl === "string" && typeof p.defaultModel === "string")
+            .map((p) => ({
+              id: String(p.id || `compat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`),
+              name: String(p.name || "OpenAI Compatible"),
+              baseUrl: String(p.baseUrl).trim().replace(/\/+$/, ""),
+              defaultModel: String(p.defaultModel).trim(),
+              models: Array.isArray(p.models)
+                ? Array.from(new Set(p.models.map(String).filter(Boolean)))
+                : [String(p.defaultModel).trim()],
+              apiKey: typeof p.apiKey === "string" ? p.apiKey : "",
+              updatedAt: typeof p.updatedAt === "string" ? p.updatedAt : new Date().toISOString(),
+            }))
+        : [];
+      const defaultOpenAiProfileId =
+        parsed.defaultOpenAiProfileId &&
+        profiles.some((p) => p.id === parsed.defaultOpenAiProfileId)
+          ? parsed.defaultOpenAiProfileId
+          : profiles[0]?.id ?? null;
+      const defaultProvider: AiProviderKind =
+        parsed.defaultProvider === "openai_compatible" && profiles.length > 0
+          ? "openai_compatible"
+          : "gemini";
+      return {
+        defaultProvider,
+        defaultGeminiModel:
+          typeof parsed.defaultGeminiModel === "string" && parsed.defaultGeminiModel.trim()
+            ? parsed.defaultGeminiModel
+            : "gemini-helium",
+        defaultOpenAiProfileId,
+        profiles,
+      };
+    }
+
+    // Migrate legacy metadata-only v1 store if present
+    const legacyRaw = localStorage.getItem(LEGACY_COMPAT_PROFILES_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw) as Partial<LocalAiSettingsStore>;
+      const migratedProfiles: ClientOpenAiProfile[] = Array.isArray(legacy.profiles)
+        ? legacy.profiles
+            .filter((p) => p && typeof p.baseUrl === "string" && typeof p.defaultModel === "string")
+            .map((p, idx) => ({
+              id: String(p.id || `compat-mig-${idx}`),
+              name: String(p.name || "OpenAI Compatible"),
+              baseUrl: String(p.baseUrl).trim().replace(/\/+$/, ""),
+              defaultModel: String(p.defaultModel).trim(),
+              models: Array.isArray(p.models) ? p.models.map(String) : [String(p.defaultModel).trim()],
+              apiKey: "",
+              updatedAt: new Date().toISOString(),
+            }))
+        : [];
+      const migrated: LocalAiSettingsStore = {
+        defaultProvider:
+          legacy.defaultProvider === "openai_compatible" && migratedProfiles.length > 0
+            ? "openai_compatible"
+            : "gemini",
+        defaultGeminiModel:
+          typeof legacy.defaultGeminiModel === "string" && legacy.defaultGeminiModel.trim()
+            ? legacy.defaultGeminiModel
+            : "gemini-helium",
+        defaultOpenAiProfileId: migratedProfiles[0]?.id ?? null,
+        profiles: migratedProfiles,
+      };
+      localStorage.setItem(STORAGE_AI_SETTINGS_KEY, JSON.stringify(migrated));
+      localStorage.removeItem(LEGACY_COMPAT_PROFILES_KEY);
+      return migrated;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return {
+    defaultProvider: "gemini",
+    defaultGeminiModel: "gemini-helium",
+    defaultOpenAiProfileId: null,
+    profiles: [],
+  };
+}
 
 function loadSavedRecipes(): SoundRecipe[] {
   try {
@@ -59,7 +159,15 @@ export default function App() {
   const [remainingSeconds, setRemainingSeconds] = useState<number>(
     BUILT_IN_RECIPES[0].durationSeconds
   );
-  const [aiSettings, setAiSettings] = useState<AiSettingsPayload | null>(null);
+  const [aiSettings, setAiSettings] = useState<AiSettingsPayload>(() => {
+    const local = loadLocalAiSettings();
+    return {
+      ...local,
+      geminiConfigured: false,
+      geminiModels: DEFAULT_GEMINI_MODELS,
+      presets: [],
+    };
+  });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const engineRef = useRef<ProceduralAudioStudioEngine | null>(null);
@@ -89,22 +197,13 @@ export default function App() {
   const handleAiSettingsUpdated = useCallback((next: AiSettingsPayload) => {
     setAiSettings(next);
     try {
-      // Persist non-secret provider metadata only (never API keys)
-      const nonSecretProfiles = next.profiles.map((p) => ({
-        id: p.id,
-        name: p.name,
-        baseUrl: p.baseUrl,
-        defaultModel: p.defaultModel,
-        models: p.models,
-      }));
-      localStorage.setItem(
-        STORAGE_COMPAT_PROFILES_KEY,
-        JSON.stringify({
-          defaultProvider: next.defaultProvider,
-          defaultGeminiModel: next.defaultGeminiModel,
-          profiles: nonSecretProfiles,
-        })
-      );
+      const storePayload: LocalAiSettingsStore = {
+        defaultProvider: next.defaultProvider,
+        defaultGeminiModel: next.defaultGeminiModel,
+        defaultOpenAiProfileId: next.defaultOpenAiProfileId,
+        profiles: next.profiles,
+      };
+      localStorage.setItem(STORAGE_AI_SETTINGS_KEY, JSON.stringify(storePayload));
     } catch {
       // Ignore storage write failures
     }
@@ -114,64 +213,28 @@ export default function App() {
     let active = true;
     (async () => {
       try {
+        // Fetch ONLY static server catalog (presets, Gemini availability & models).
+        // Visitor profiles & API keys stay 100% private in this browser's localStorage.
         const res = await fetch("/api/ai/settings");
         if (!res.ok) return;
-        let current = (await res.json()) as AiSettingsPayload;
-
-        // Rehydrate locally saved non-secret OpenAI-compatible profiles after local restarts
-        if (current.profiles.length === 0) {
-          const raw = localStorage.getItem(STORAGE_COMPAT_PROFILES_KEY);
-          if (raw) {
-            const stored = JSON.parse(raw) as {
-              defaultProvider?: "gemini" | "openai_compatible";
-              defaultGeminiModel?: string;
-              profiles?: Array<{
-                name: string;
-                baseUrl: string;
-                defaultModel: string;
-                models?: string[];
-              }>;
-            };
-            if (Array.isArray(stored.profiles)) {
-              for (const prof of stored.profiles) {
-                if (!prof?.baseUrl || !prof?.defaultModel) continue;
-                const upRes = await fetch("/api/ai/profiles", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    name: prof.name,
-                    baseUrl: prof.baseUrl,
-                    defaultModel: prof.defaultModel,
-                    models: prof.models,
-                  }),
-                });
-                if (upRes.ok) {
-                  const upJson = await upRes.json();
-                  if (upJson.settings) {
-                    current = upJson.settings as AiSettingsPayload;
-                  }
-                }
-              }
-            }
-            if (stored.defaultProvider || stored.defaultGeminiModel) {
-              const defRes = await fetch("/api/ai/settings/defaults", {
-                method: "PUT",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  defaultProvider: stored.defaultProvider,
-                  defaultGeminiModel: stored.defaultGeminiModel,
-                }),
-              });
-              if (defRes.ok) {
-                current = (await defRes.json()) as AiSettingsPayload;
-              }
-            }
-          }
+        const catalog = (await res.json()) as {
+          geminiConfigured?: boolean;
+          geminiModels?: Array<{ id: string; label: string }>;
+          presets?: OpenAiCompatPreset[];
+        };
+        if (active) {
+          setAiSettings((prev) => ({
+            ...prev,
+            geminiConfigured: Boolean(catalog.geminiConfigured),
+            geminiModels:
+              Array.isArray(catalog.geminiModels) && catalog.geminiModels.length > 0
+                ? catalog.geminiModels
+                : prev.geminiModels,
+            presets: Array.isArray(catalog.presets) ? catalog.presets : prev.presets,
+          }));
         }
-
-        if (active) setAiSettings(current);
       } catch {
-        // Ignore startup fetch errors
+        // Ignore startup catalog fetch errors
       }
     })();
 

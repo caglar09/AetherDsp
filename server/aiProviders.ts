@@ -1,4 +1,3 @@
-import crypto from "crypto";
 import dns from "dns/promises";
 import net from "net";
 import { GoogleGenAI } from "@google/genai";
@@ -43,6 +42,12 @@ export const OPENAI_COMPAT_PRESETS: OpenAiCompatPreset[] = [
     ],
   },
   {
+    id: "gemini_compat",
+    label: "Gemini (OpenAI Compat)",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    suggestedModels: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+  },
+  {
     id: "groq",
     label: "Groq",
     baseUrl: "https://api.groq.com/openai/v1",
@@ -80,172 +85,17 @@ export const GEMINI_MODELS = [
   { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash Lite" },
 ];
 
-export interface StoredOpenAiProfile {
-  id: string;
-  name: string;
-  baseUrl: string;
-  defaultModel: string;
-  models: string[];
-  apiKey: string; // Kept strictly in server memory; never returned to client
-  updatedAt: string;
-}
-
-export interface PublicOpenAiProfile {
-  id: string;
-  name: string;
-  baseUrl: string;
-  defaultModel: string;
-  models: string[];
-  hasApiKey: boolean;
-  keyHint: string;
-  updatedAt: string;
-}
-
-export interface AiSettingsState {
-  defaultProvider: AiProviderKind;
-  defaultGeminiModel: string;
-  defaultOpenAiProfileId: string | null;
-  profiles: Map<string, StoredOpenAiProfile>;
-}
-
-function maskKey(key: string): string {
-  const trimmed = key.trim();
-  if (!trimmed) return "";
-  if (trimmed.length <= 8) return "••••";
-  return `${trimmed.slice(0, 3)}••••${trimmed.slice(-4)}`;
-}
-
-function toPublicProfile(p: StoredOpenAiProfile): PublicOpenAiProfile {
+/**
+ * Static, read-only catalog metadata returned to the browser.
+ * No visitor-entered provider profiles or API keys are ever stored on the server.
+ */
+export function getStaticAiCatalog() {
   return {
-    id: p.id,
-    name: p.name,
-    baseUrl: p.baseUrl,
-    defaultModel: p.defaultModel,
-    models: p.models,
-    hasApiKey: p.apiKey.trim().length > 0,
-    keyHint: maskKey(p.apiKey),
-    updatedAt: p.updatedAt,
+    geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    geminiModels: GEMINI_MODELS,
+    presets: OPENAI_COMPAT_PRESETS,
   };
 }
-
-class AiProviderManager {
-  private state: AiSettingsState;
-
-  constructor() {
-    this.state = {
-      defaultProvider: "gemini",
-      defaultGeminiModel: "gemini-helium",
-      defaultOpenAiProfileId: null,
-      profiles: new Map(),
-    };
-  }
-
-  public getPublicSettings() {
-    return {
-      defaultProvider: this.state.defaultProvider,
-      defaultGeminiModel: this.state.defaultGeminiModel,
-      defaultOpenAiProfileId: this.state.defaultOpenAiProfileId,
-      geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
-      geminiModels: GEMINI_MODELS,
-      presets: OPENAI_COMPAT_PRESETS,
-      profiles: Array.from(this.state.profiles.values()).map(toPublicProfile),
-    };
-  }
-
-  public setDefaults(patch: {
-    defaultProvider?: AiProviderKind;
-    defaultGeminiModel?: string;
-    defaultOpenAiProfileId?: string | null;
-  }) {
-    if (patch.defaultProvider === "gemini" || patch.defaultProvider === "openai_compatible") {
-      this.state.defaultProvider = patch.defaultProvider;
-    }
-    if (
-      patch.defaultGeminiModel &&
-      GEMINI_MODELS.some((m) => m.id === patch.defaultGeminiModel)
-    ) {
-      this.state.defaultGeminiModel = patch.defaultGeminiModel;
-    }
-    if (patch.defaultOpenAiProfileId === null) {
-      this.state.defaultOpenAiProfileId = null;
-    } else if (
-      typeof patch.defaultOpenAiProfileId === "string" &&
-      this.state.profiles.has(patch.defaultOpenAiProfileId)
-    ) {
-      this.state.defaultOpenAiProfileId = patch.defaultOpenAiProfileId;
-    }
-  }
-
-  public upsertProfile(input: {
-    id?: string;
-    name: string;
-    baseUrl: string;
-    defaultModel: string;
-    models?: string[];
-    apiKey?: string;
-  }): PublicOpenAiProfile {
-    const existing = input.id ? this.state.profiles.get(input.id) : undefined;
-    const id = existing ? existing.id : `compat-${crypto.randomUUID().slice(0, 8)}`;
-    const cleanBaseUrl = input.baseUrl.trim().replace(/\/+$/, "");
-    const cleanModel = input.defaultModel.trim();
-    const mergedModels = Array.from(
-      new Set([
-        cleanModel,
-        ...(Array.isArray(input.models) ? input.models.map((m) => m.trim()).filter(Boolean) : []),
-        ...(existing?.models ?? []),
-      ])
-    ).slice(0, 120);
-
-    // Keep existing server-held key if user leaves apiKey blank while editing
-    const nextApiKey =
-      typeof input.apiKey === "string" && input.apiKey.trim().length > 0
-        ? input.apiKey.trim()
-        : existing?.apiKey ?? "";
-
-    const record: StoredOpenAiProfile = {
-      id,
-      name: input.name.trim().slice(0, 60) || "OpenAI Compatible",
-      baseUrl: cleanBaseUrl,
-      defaultModel: cleanModel,
-      models: mergedModels,
-      apiKey: nextApiKey,
-      updatedAt: new Date().toISOString(),
-    };
-
-    this.state.profiles.set(id, record);
-    if (!this.state.defaultOpenAiProfileId) {
-      this.state.defaultOpenAiProfileId = id;
-    }
-    return toPublicProfile(record);
-  }
-
-  public getProfile(id: string): StoredOpenAiProfile | undefined {
-    return this.state.profiles.get(id);
-  }
-
-  public updateProfileModels(id: string, models: string[]): void {
-    const existing = this.state.profiles.get(id);
-    if (!existing) return;
-    existing.models = Array.from(
-      new Set([existing.defaultModel, ...models.filter(Boolean)])
-    ).slice(0, 150);
-    existing.updatedAt = new Date().toISOString();
-  }
-
-  public deleteProfile(id: string): boolean {
-    const ok = this.state.profiles.delete(id);
-    if (ok && this.state.defaultOpenAiProfileId === id) {
-      const next = this.state.profiles.keys().next().value ?? null;
-      this.state.defaultOpenAiProfileId = next;
-      if (!next && this.state.defaultProvider === "openai_compatible") {
-        this.state.defaultProvider = "gemini";
-      }
-    }
-    return ok;
-  }
-}
-
-export const aiProviderManager = new AiProviderManager();
 
 /**
  * Check if an IP belongs to cloud instance metadata / link-local ranges (169.254.0.0/16).
@@ -310,7 +160,7 @@ function buildEndpointUrl(baseUrl: URL, suffixPath: string): string {
 }
 
 /**
- * Fetch available model IDs from an OpenAI-compatible GET /models endpoint.
+ * Stateless helper to fetch available model IDs from an OpenAI-compatible GET /models endpoint.
  */
 export async function fetchOpenAiCompatModels(
   baseUrlRaw: string,
@@ -358,7 +208,7 @@ export async function fetchOpenAiCompatModels(
 }
 
 /**
- * Execute a structured JSON completion via an OpenAI-compatible /chat/completions endpoint.
+ * Stateless helper to execute a structured JSON completion via an OpenAI-compatible /chat/completions endpoint.
  */
 export async function callOpenAiCompatJson(opts: {
   baseUrl: string;
@@ -431,7 +281,7 @@ export async function callOpenAiCompatJson(opts: {
 }
 
 /**
- * Execute a structured JSON completion via Google Gemini Interactions API.
+ * Execute a structured JSON completion via Google Gemini Interactions API (server-side env key).
  */
 export async function callGeminiJson(opts: {
   model: string;

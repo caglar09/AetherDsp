@@ -309,8 +309,10 @@ export function YouTubeStudioView({
           targetAudience: audience,
           layers: activeLayers,
           provider: isCompat ? "openai_compatible" : "gemini",
-          profileId: activeCompatProfile?.id,
-          model: selectedModel.trim() || undefined,
+          providerLabel: activeCompatProfile?.name,
+          baseUrl: activeCompatProfile?.baseUrl,
+          apiKey: activeCompatProfile?.apiKey,
+          model: selectedModel.trim() || activeCompatProfile?.defaultModel || undefined,
         }),
       });
 

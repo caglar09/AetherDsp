@@ -4,15 +4,47 @@ import type { UiStrings } from "../data/i18n";
 import type {
   AiProviderKind,
   AiSettingsPayload,
+  ClientOpenAiProfile,
   OpenAiCompatPreset,
-  PublicOpenAiProfile,
 } from "../types/audio";
 
 interface SettingsViewProps {
-  settings: AiSettingsPayload | null;
+  settings: AiSettingsPayload;
   t: UiStrings;
   onSettingsUpdated: (next: AiSettingsPayload) => void;
   onNotify: (msg: string) => void;
+}
+
+function maskKey(key: string): string {
+  const trimmed = key.trim();
+  if (!trimmed) return "";
+  if (trimmed.length <= 8) return "••••";
+  return `${trimmed.slice(0, 3)}••••${trimmed.slice(-4)}`;
+}
+
+function validateClientBaseUrl(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new Error("Invalid Base URL format. Please provide a valid http:// or https:// URL.");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Only http:// and https:// URLs are supported.");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("URLs must not embed credentials.");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === "metadata.google.internal" ||
+    host === "metadata" ||
+    host.startsWith("169.254.") ||
+    host.startsWith("fe80:")
+  ) {
+    throw new Error("Cloud metadata addresses are not permitted.");
+  }
+  return parsed.toString().replace(/\/+$/, "");
 }
 
 export function SettingsView({
@@ -25,6 +57,7 @@ export function SettingsView({
   const [name, setName] = useState("Ollama (Local)");
   const [baseUrl, setBaseUrl] = useState("http://localhost:11434/v1");
   const [apiKey, setApiKey] = useState("");
+  const [clearExistingKey, setClearExistingKey] = useState(false);
   const [defaultModel, setDefaultModel] = useState("llama3.2");
   const [discoveredModels, setDiscoveredModels] = useState<string[]>([
     "llama3.2",
@@ -33,7 +66,6 @@ export function SettingsView({
     "mistral",
   ]);
 
-  const [isSaving, setIsSaving] = useState(false);
   const [isFetchingModels, setIsFetchingModels] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{
@@ -41,12 +73,22 @@ export function SettingsView({
     text: string;
   } | null>(null);
 
-  const presets = settings?.presets ?? [];
-  const profiles = settings?.profiles ?? [];
-  const geminiModels = settings?.geminiModels ?? [
+  const presets = settings.presets ?? [];
+  const profiles = settings.profiles ?? [];
+  const geminiModels = settings.geminiModels ?? [
     { id: "gemini-helium", label: "Gemini Helium (Recommended)" },
     { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash Lite" },
   ];
+
+  const editingProfile = editingId
+    ? profiles.find((p) => p.id === editingId)
+    : undefined;
+
+  const resolveEffectiveApiKey = (): string => {
+    if (apiKey.trim().length > 0) return apiKey.trim();
+    if (clearExistingKey) return "";
+    return editingProfile?.apiKey ?? "";
+  };
 
   const applyPreset = (preset: OpenAiCompatPreset) => {
     setEditingId(undefined);
@@ -55,16 +97,18 @@ export function SettingsView({
     setDefaultModel(preset.suggestedModels[0] || "");
     setDiscoveredModels(preset.suggestedModels);
     setApiKey("");
+    setClearExistingKey(false);
     setStatusMessage(null);
   };
 
-  const startEditProfile = (profile: PublicOpenAiProfile) => {
+  const startEditProfile = (profile: ClientOpenAiProfile) => {
     setEditingId(profile.id);
     setName(profile.name);
     setBaseUrl(profile.baseUrl);
     setDefaultModel(profile.defaultModel);
     setDiscoveredModels(profile.models);
     setApiKey("");
+    setClearExistingKey(false);
     setStatusMessage(null);
   };
 
@@ -75,41 +119,40 @@ export function SettingsView({
     setDefaultModel("");
     setDiscoveredModels([]);
     setApiKey("");
+    setClearExistingKey(false);
     setStatusMessage(null);
   };
 
-  const updateDefaults = async (patch: {
+  const updateDefaults = (patch: {
     defaultProvider?: AiProviderKind;
     defaultGeminiModel?: string;
     defaultOpenAiProfileId?: string | null;
   }) => {
-    try {
-      const res = await fetch("/api/ai/settings/defaults", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch),
-      });
-      if (res.ok) {
-        const next = (await res.json()) as AiSettingsPayload;
-        onSettingsUpdated(next);
-        onNotify(t.toast.defaultsUpdated);
-      }
-    } catch {
-      // Ignore transient failure
-    }
+    const next: AiSettingsPayload = {
+      ...settings,
+      defaultProvider: patch.defaultProvider ?? settings.defaultProvider,
+      defaultGeminiModel: patch.defaultGeminiModel ?? settings.defaultGeminiModel,
+      defaultOpenAiProfileId:
+        patch.defaultOpenAiProfileId !== undefined
+          ? patch.defaultOpenAiProfileId
+          : settings.defaultOpenAiProfileId,
+    };
+    onSettingsUpdated(next);
+    onNotify(t.toast.defaultsUpdated);
   };
 
   const handleFetchModels = async () => {
     setIsFetchingModels(true);
     setStatusMessage(null);
     try {
+      const cleanUrl = validateClientBaseUrl(baseUrl);
+      const effectiveKey = resolveEffectiveApiKey();
       const res = await fetch("/api/ai/profiles/fetch-models", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          profileId: editingId,
-          baseUrl,
-          apiKey,
+          baseUrl: cleanUrl,
+          apiKey: effectiveKey,
         }),
       });
       const data = await res.json();
@@ -119,8 +162,16 @@ export function SettingsView({
       if (list.length > 0 && !defaultModel) {
         setDefaultModel(list[0]);
       }
-      if (data.settings) {
-        onSettingsUpdated(data.settings as AiSettingsPayload);
+      if (editingProfile && list.length > 0) {
+        const merged = Array.from(new Set([editingProfile.defaultModel, ...list])).slice(0, 150);
+        onSettingsUpdated({
+          ...settings,
+          profiles: profiles.map((p) =>
+            p.id === editingProfile.id
+              ? { ...p, models: merged, updatedAt: new Date().toISOString() }
+              : p
+          ),
+        });
       }
       setStatusMessage({
         type: "ok",
@@ -140,14 +191,15 @@ export function SettingsView({
     setIsTesting(true);
     setStatusMessage(null);
     try {
+      const cleanUrl = validateClientBaseUrl(baseUrl);
+      const effectiveKey = resolveEffectiveApiKey();
       const res = await fetch("/api/ai/profiles/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          profileId: editingId,
-          baseUrl,
-          apiKey,
-          model: defaultModel,
+          baseUrl: cleanUrl,
+          apiKey: effectiveKey,
+          model: defaultModel.trim(),
         }),
       });
       const data = await res.json();
@@ -168,54 +220,90 @@ export function SettingsView({
     }
   };
 
-  const handleSaveProfile = async () => {
-    setIsSaving(true);
+  const handleSaveProfile = () => {
     setStatusMessage(null);
     try {
-      const res = await fetch("/api/ai/profiles", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: editingId,
-          name,
-          baseUrl,
-          defaultModel,
-          models: discoveredModels,
-          apiKey,
-        }),
+      const cleanUrl = validateClientBaseUrl(baseUrl);
+      const cleanModel = defaultModel.trim();
+      if (!cleanModel) {
+        throw new Error("Default Model ID is required.");
+      }
+
+      const id =
+        editingProfile?.id ||
+        `compat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
+      const mergedModels = Array.from(
+        new Set([
+          cleanModel,
+          ...discoveredModels.map((m) => m.trim()).filter(Boolean),
+          ...(editingProfile?.models ?? []),
+        ])
+      ).slice(0, 150);
+
+      const nextProfile: ClientOpenAiProfile = {
+        id,
+        name: name.trim().slice(0, 60) || "OpenAI Compatible",
+        baseUrl: cleanUrl,
+        defaultModel: cleanModel,
+        models: mergedModels,
+        apiKey: resolveEffectiveApiKey(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      const exists = profiles.some((p) => p.id === id);
+      const nextProfiles = exists
+        ? profiles.map((p) => (p.id === id ? nextProfile : p))
+        : [nextProfile, ...profiles];
+
+      onSettingsUpdated({
+        ...settings,
+        profiles: nextProfiles,
+        defaultOpenAiProfileId: settings.defaultOpenAiProfileId || id,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
-      if (data.settings) {
-        onSettingsUpdated(data.settings as AiSettingsPayload);
-      }
-      if (data.profile?.id) {
-        setEditingId(data.profile.id);
-      }
+
+      setEditingId(id);
       setApiKey("");
+      setClearExistingKey(false);
       onNotify(t.toast.providerSaved);
     } catch (err) {
       setStatusMessage({
         type: "error",
         text: err instanceof Error ? err.message : "Failed to save provider.",
       });
-    } finally {
-      setIsSaving(false);
     }
   };
 
-  const handleDeleteProfile = async (id: string) => {
-    try {
-      const res = await fetch(`/api/ai/profiles/${id}`, { method: "DELETE" });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.settings) onSettingsUpdated(data.settings as AiSettingsPayload);
-        if (editingId === id) resetForm();
-        onNotify(t.toast.providerDeleted);
-      }
-    } catch {
-      // Ignore delete error
-    }
+  const handleDeleteProfile = (id: string) => {
+    const nextProfiles = profiles.filter((p) => p.id !== id);
+    const nextDefaultOpenAiId =
+      settings.defaultOpenAiProfileId === id
+        ? nextProfiles[0]?.id ?? null
+        : settings.defaultOpenAiProfileId;
+    const nextDefaultProvider: AiProviderKind =
+      nextProfiles.length === 0 && settings.defaultProvider === "openai_compatible"
+        ? "gemini"
+        : settings.defaultProvider;
+
+    onSettingsUpdated({
+      ...settings,
+      profiles: nextProfiles,
+      defaultOpenAiProfileId: nextDefaultOpenAiId,
+      defaultProvider: nextDefaultProvider,
+    });
+    if (editingId === id) resetForm();
+    onNotify(t.toast.providerDeleted);
+  };
+
+  const handleClearAllProfiles = () => {
+    onSettingsUpdated({
+      ...settings,
+      profiles: [],
+      defaultOpenAiProfileId: null,
+      defaultProvider: "gemini",
+    });
+    resetForm();
+    onNotify(t.toast.providerDeleted);
   };
 
   return (
@@ -250,7 +338,7 @@ export function SettingsView({
                 type="button"
                 onClick={() => updateDefaults({ defaultProvider: "gemini" })}
                 className={`px-3 py-2 text-xs font-medium rounded border transition-colors ${
-                  (settings?.defaultProvider ?? "gemini") === "gemini"
+                  settings.defaultProvider === "gemini"
                     ? "bg-[#1E2330] border-[#E59A38] text-[#F1F5F9]"
                     : "bg-[#181C25] border-[#252B38] text-[#94A3B8] hover:text-[#F1F5F9]"
                 }`}
@@ -264,7 +352,7 @@ export function SettingsView({
                   updateDefaults({ defaultProvider: "openai_compatible" })
                 }
                 className={`px-3 py-2 text-xs font-medium rounded border transition-colors disabled:opacity-40 ${
-                  settings?.defaultProvider === "openai_compatible"
+                  settings.defaultProvider === "openai_compatible"
                     ? "bg-[#1E2330] border-[#E59A38] text-[#F1F5F9]"
                     : "bg-[#181C25] border-[#252B38] text-[#94A3B8] hover:text-[#F1F5F9]"
                 }`}
@@ -279,7 +367,7 @@ export function SettingsView({
               {t.settingsView.geminiModelLabel}
             </label>
             <select
-              value={settings?.defaultGeminiModel || "gemini-helium"}
+              value={settings.defaultGeminiModel || "gemini-helium"}
               onChange={(e) =>
                 updateDefaults({ defaultGeminiModel: e.target.value })
               }
@@ -380,15 +468,32 @@ export function SettingsView({
               <input
                 type="password"
                 value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
+                onChange={(e) => {
+                  setApiKey(e.target.value);
+                  if (e.target.value.trim()) setClearExistingKey(false);
+                }}
                 placeholder={t.settingsView.apiKeyPlaceholder}
                 autoComplete="off"
                 className="w-full px-3 py-2 text-sm font-mono bg-[#0B0D11] border border-[#252B38] rounded-md text-[#F1F5F9] placeholder-[#64748B] focus:outline-none focus:border-[#E59A38]"
               />
-              {editingId && (
-                <p className="text-[11px] text-[#64748B]">
-                  {t.settingsView.apiKeyKeepHint}
-                </p>
+              {editingProfile?.apiKey && (
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-[#64748B]">
+                    {clearExistingKey
+                      ? t.settingsView.noKey
+                      : t.settingsView.apiKeyKeepHint}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClearExistingKey((prev) => !prev);
+                      setApiKey("");
+                    }}
+                    className="text-[#FCA5A5] hover:text-[#EF4444] whitespace-nowrap"
+                  >
+                    {clearExistingKey ? t.settingsView.edit : t.settingsView.clearKeyBtn}
+                  </button>
+                </div>
               )}
             </div>
 
@@ -428,13 +533,11 @@ export function SettingsView({
             <button
               type="button"
               onClick={handleSaveProfile}
-              disabled={isSaving || !baseUrl.trim() || !defaultModel.trim()}
+              disabled={!baseUrl.trim() || !defaultModel.trim()}
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[#E59A38] text-[#0B0D11] rounded-md hover:bg-[#F0AE52] disabled:opacity-45 transition-colors whitespace-nowrap"
             >
               <Check className="w-3.5 h-3.5" />
-              <span>
-                {isSaving ? t.settingsView.savingProfile : t.settingsView.saveProfileBtn}
-              </span>
+              <span>{t.settingsView.saveProfileBtn}</span>
             </button>
 
             <button
@@ -473,13 +576,24 @@ export function SettingsView({
 
         {/* Saved Profiles List */}
         <section className="xl:col-span-5 border border-[#252B38] bg-[#12151C] rounded-lg overflow-hidden">
-          <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#252B38]">
+          <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-[#252B38]">
             <h2 className="text-sm font-semibold text-[#F1F5F9]">
               {t.settingsView.savedProfilesTitle}
             </h2>
-            <span className="text-xs font-mono text-[#64748B] tabular-nums">
-              {profiles.length}
-            </span>
+            <div className="flex items-center gap-3">
+              {profiles.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearAllProfiles}
+                  className="text-[11px] text-[#94A3B8] hover:text-[#EF4444] transition-colors whitespace-nowrap"
+                >
+                  {t.settingsView.clearAllBtn}
+                </button>
+              )}
+              <span className="text-xs font-mono text-[#64748B] tabular-nums">
+                {profiles.length}
+              </span>
+            </div>
           </div>
 
           {profiles.length === 0 ? (
@@ -490,8 +604,9 @@ export function SettingsView({
             <div className="divide-y divide-[#252B38]">
               {profiles.map((profile) => {
                 const isDefault =
-                  settings?.defaultProvider === "openai_compatible" &&
-                  settings?.defaultOpenAiProfileId === profile.id;
+                  settings.defaultProvider === "openai_compatible" &&
+                  settings.defaultOpenAiProfileId === profile.id;
+                const hasKey = profile.apiKey.trim().length > 0;
 
                 return (
                   <div key={profile.id} className="px-5 py-4 space-y-2.5">
@@ -536,8 +651,8 @@ export function SettingsView({
                       <span className="font-mono text-[#94A3B8] tabular-nums">
                         {profile.defaultModel} · {profile.models.length}{" "}
                         {t.settingsView.modelsCount} ·{" "}
-                        {profile.hasApiKey
-                          ? `${t.settingsView.keySaved} (${profile.keyHint})`
+                        {hasKey
+                          ? `${t.settingsView.keySaved} (${maskKey(profile.apiKey)})`
                           : t.settingsView.noKey}
                       </span>
 

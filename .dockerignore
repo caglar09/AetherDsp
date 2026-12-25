@@ -12,3 +12,5 @@ coverage
 !.env.example
 docker-compose*.yml
 DEPLOY_COOLIFY.md
+README*.md
+

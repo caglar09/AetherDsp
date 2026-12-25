@@ -231,6 +231,8 @@ export interface UiStrings {
     modelsCount: string;
     keySaved: string;
     noKey: string;
+    clearKeyBtn: string;
+    clearAllBtn: string;
     securityNote: string;
   };
   toast: {
@@ -481,9 +483,11 @@ export const I18N: Record<Language, UiStrings> = {
       edit: "Düzenle",
       delete: "Sil",
       modelsCount: "model",
-      keySaved: "Anahtar kayıtlı",
+      keySaved: "Tarayıcıda kayıtlı",
       noKey: "Anahtarsız (Lokal)",
-      securityNote: "Not: Sağlayıcı ayarları .env dosyasına bağlı olmadan doğrudan bu ekrandan yönetilir; hem http://localhost (Ollama/LM Studio) hem https:// uç noktaları desteklenir. API anahtarları tarayıcı depolamasına yazılmaz, yalnızca çalışma süresince sunucu belleğinde tutulur.",
+      clearKeyBtn: "Anahtarı Kaldır",
+      clearAllBtn: "Tümünü Temizle",
+      securityNote: "Gizlilik: Tüm OpenAI-compatible sağlayıcı ayarları ve API anahtarları yalnızca sizin tarayıcınızda (localStorage) saklanır; sunucu belleğinde tutulmaz ve diğer ziyaretçilerle paylaşılmaz. Sunucu yeniden başlasa veya yeniden deploy edilse bile ayarlarınız silinmez. İstekler CORS engelini aşmak için durumsuz (stateless) sunucu vekili üzerinden anlık iletilir.",
     },
     toast: {
       recipeSaved: "Ses reçetesi yerel olarak kaydedildi.",
@@ -731,9 +735,11 @@ export const I18N: Record<Language, UiStrings> = {
       edit: "Edit",
       delete: "Delete",
       modelsCount: "models",
-      keySaved: "Key stored",
+      keySaved: "Saved in browser",
       noKey: "No key (Local)",
-      securityNote: "Note: OpenAI-compatible providers are managed purely from this screen without editing .env files; both http://localhost (Ollama/LM Studio) and https:// endpoints are supported. API keys remain in server memory and are never written to browser storage.",
+      clearKeyBtn: "Clear key",
+      clearAllBtn: "Clear All",
+      securityNote: "Privacy: All OpenAI-compatible provider configs and API keys are stored strictly in your own browser (localStorage)—never retained in shared server memory, never visible to other visitors, and preserved across restarts or redeploys. Requests are forwarded ephemerally through a stateless server proxy to avoid CORS issues.",
     },
     toast: {
       recipeSaved: "Sound recipe saved locally.",

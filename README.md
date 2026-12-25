@@ -1,81 +1,83 @@
 # AetherDSP Studio
 
-**Prosedürel Beyaz Gürültü, Çok Katmanlı Ortam Sesi İş İstasyonu, YouTube İçerik Stüdyosu & MCP Sunucusu**
+> **Language / Dil:** **English** · [Türkçe](./README.tr.md)
 
-AetherDSP Studio; uyku, derin odaklanma, bebek uyutma ve YouTube *faceless ambience* içerikleri için tamamen **prosedürel (örnek/sample gerektirmeyen) DSP ses sentezi**, **1 dk – 12 saat** üretim hattı, **16:9 YouTube kapak stüdyosu**, **çoklu yapay zekâ destekli SEO üreticisi** (Google Gemini + OpenAI-Compatible / Ollama / LM Studio) ve yapay zekâ ajanlarının doğrudan ses üretebildiği dahili bir **Model Context Protocol (MCP)** sunucusunu tek çatı altında birleştiren açık kaynaklı bir web stüdyosudur.
+**Procedural White Noise, Multi-Layer Ambient Sound Workstation, YouTube Creator Studio & Built-in MCP Server**
 
----
-
-## Öne Çıkan Özellikler
-
-### 1. Prosedürel Çok Katmanlı DSP Ses Mikseri (16 Motor)
-Tarayıcı içinde gerçek zamanlı Web Audio API ile sentezlenir; telifsizdir ve harici ses paketi gerektirmez:
-
-| Kategori | Ses Motorları |
-| :--- | :--- |
-| **Frekans / Renkli Gürültü** | White Noise, Pink Noise, Brown Noise, Blue Noise, Violet Noise, Velvet Noise |
-| **Doğa Sesleri** | Rain (Yağmur), Thunder (Gök Gürültüsü), Wind (Rüzgâr), Ocean Waves (Okyanus) |
-| **Ortam (Ambience)** | Fireplace (Şömine), Spaceship Cabin (Uzay Gemisi) |
-| **Mekanik & Bebek Uyutma** | Box Fan (Vantilatör), Airplane Cabin (Uçak Kabini), Hair Dryer (Saç Kurutma Makinesi), Womb & Heartbeat (Anne Karnı & Kalp Atışı) |
-
-- Her katman için bağımsız **Ses Seviyesi (Gain)**, **Stereo Pan**, **High-Pass / Low-Pass Filtre (HPF / LPF)**, **LFO Modülasyon**, **Solo / Mute** kontrolü.
-- Canlı **FFT Frekans Spektrumu ve Osiloskop** monitörü.
-- Hazır stüdyo şablonları, **1 dk – 12 saat** özel süre ve canlı uyku zamanlayıcısı.
-- Tarayıcıda yerel reçete kaydı (`localStorage`) ve **JSON içe / dışa aktarım**.
-
-### 2. Dışa Aktarım & 1–12 Saat FFmpeg Üretim Hattı
-- **48 kHz Stereo WAV Master Dışa Aktarım** (tarayıcıda sıfırdan sentezlenir, kurulum gerektirmez).
-- **1–12 Saat Otomatik FFmpeg Komut Üreticisi**: Seamless crossfade loop döngüsü ile tek komutluk **MP3**, **WAV** ve **1080p MP4 (YouTube video)** komutları oluşturur.
-
-### 3. YouTube Kapak Stüdyosu, AI SEO & Gelir Hesaplayıcı
-- **16:9 Canvas Kapak Tasarımcısı**: Dahili stüdyo arka planları, özel görsel yükleme, tipografi ve tek tıkla PNG indirme.
-- **Çok Sağlayıcılı AI YouTube SEO & Prompt Stüdyosu**:
-  - **Google Gemini** (sunucu ortam değişkeni ile otomatik).
-  - **OpenAI-Compatible API'ler**: **Ollama**, **LM Studio**, OpenAI, OpenRouter, Groq, DeepSeek, Together AI, Mistral veya özel `http://` / `https://` uç noktaları.
-  - Sağlayıcı profilleri `.env` düzenlemeye gerek kalmadan doğrudan **AI Ayarları** ekranından eklenir; `/v1/models` üzerinden canlı model listesi çekme ve bağlantı testi desteklenir.
-- **RPM & 4.000 Saat Gelir Hesaplayıcı**: Ortalama izlenme süresi, aylık izlenme ve RPM senaryoları için etkileşimli tablo.
-
-### 4. Dahili MCP Sunucusu (`POST /mcp`)
-AetherDSP Studio, aynı sunucu üzerinden **Stateless Streamable HTTP (JSON-RPC 2.0)** tabanlı bir MCP sunucusu sunar. Claude Desktop, Cursor, Windsurf veya özel AI ajanları doğrudan prosedürel ses dosyası üretebilir:
-
-| MCP Aracı | Açıklama |
-| :--- | :--- |
-| `list_sound_engines` | Tüm 16 prosedürel ses motorunu ve hazır reçeteleri listeler |
-| `design_soundscape_recipe` | Amaç ve atmosfere göre katmanlı reçete şeması üretir |
-| `generate_ambient_audio` | Sunucu tarafında gerçek 48kHz/44.1kHz Stereo WAV sentezler ve indirme bağlantısı döner |
-| `generate_ffmpeg_pipeline` | 1 dk – 12 saat arası YouTube MP3/MP4 üretimi için FFmpeg komutu üretir |
-| `list_generated_renders` | MCP üzerinden üretilmiş aktif ses kayıtlarını listeler |
+AetherDSP Studio is an open-source web audio workstation designed for sleep, deep focus, baby soothing, and YouTube *faceless ambience* workflows. It combines **100% procedural (sample-free) DSP sound synthesis**, a **1m – 12h rendering pipeline**, a **16:9 YouTube cover designer**, a **multi-provider AI YouTube SEO generator** (Google Gemini + OpenAI-Compatible / Ollama / LM Studio), and a built-in **Model Context Protocol (MCP)** server so AI agents can synthesize audio directly.
 
 ---
 
-## Teknoloji Yığını
+## Key Features
+
+### 1. Procedural Multi-Layer DSP Sound Mixer (16 Engines)
+Synthesized in real time inside the browser via the Web Audio API — royalty-free with zero external audio packs required:
+
+| Category | Sound Engines |
+| :--- | :--- |
+| **Frequency / Colored Noise** | White Noise, Pink Noise, Brown Noise, Blue Noise, Violet Noise, Velvet Noise |
+| **Nature Sounds** | Rain, Thunder, Wind, Ocean Waves |
+| **Ambience** | Fireplace, Spaceship Cabin |
+| **Mechanical & Baby Sleep** | Box Fan, Airplane Cabin, Hair Dryer, Womb & Heartbeat |
+
+- Per-layer **Gain (Volume)**, **Stereo Pan**, **High-Pass / Low-Pass Filters (HPF / LPF)**, **LFO Modulation**, and **Solo / Mute** controls.
+- Real-time **FFT Frequency Spectrum & Oscilloscope** monitor.
+- Curated studio presets, custom **1 min – 12 hour** duration selector, and live sleep timer.
+- Local recipe library (`localStorage`) with **JSON import / export** and **TR / EN** interface switching.
+
+### 2. Audio Export & 1–12 Hour FFmpeg Pipeline
+- **48 kHz Stereo WAV Master Export** rendered directly in the browser with no external setup.
+- **Automated 1–12 Hour FFmpeg Script Builder**: Generates one-command seamless crossfade loop pipelines for **MP3**, **WAV**, and **1080p YouTube MP4** videos.
+
+### 3. YouTube Cover Studio, Multi-Provider AI SEO & Revenue Calculator
+- **16:9 Canvas Cover Studio**: Built-in studio backdrops, custom image upload, typography controls, and one-click PNG export.
+- **Multi-Provider AI YouTube SEO & Prompt Studio**:
+  - **Google Gemini** (automatically enabled when `GEMINI_API_KEY` is configured on the server).
+  - **OpenAI-Compatible APIs**: **Ollama**, **LM Studio**, OpenAI, OpenRouter, Groq, DeepSeek, Together AI, Mistral, or any custom `http://` / `https://` endpoint.
+  - Manage providers directly from the **AI Settings** screen without editing `.env` files — including live `/v1/models` discovery and connection testing.
+- **RPM & 4,000 Watch-Hours Calculator**: Interactive monetization estimator for average view duration, monthly views, and RPM scenarios.
+
+### 4. Built-in MCP Server (`POST /mcp`)
+AetherDSP Studio serves a **Stateless Streamable HTTP (JSON-RPC 2.0)** MCP server alongside the web app. Claude Desktop, Cursor, Windsurf, or custom AI agents can programmatically design and render procedural audio:
+
+| MCP Tool | Description |
+| :--- | :--- |
+| `list_sound_engines` | Lists all 16 procedural DSP sound engines and studio presets |
+| `design_soundscape_recipe` | Generates a structured multi-layer soundscape recipe for a given goal/mood |
+| `generate_ambient_audio` | Synthesizes a real 48 kHz / 44.1 kHz Stereo WAV on the server and returns a download URL |
+| `generate_ffmpeg_pipeline` | Builds a 1m – 12h FFmpeg loop command for MP3 / WAV / 1080p MP4 publishing |
+| `list_generated_renders` | Lists active server-rendered audio clips created via MCP |
+
+---
+
+## Tech Stack
 
 - **Frontend:** React 19, TypeScript, Tailwind CSS v4, Vite, Lucide Icons, Web Audio API, HTML5 Canvas
 - **Backend:** Node.js 22+, Express, `@modelcontextprotocol/sdk`, `@google/genai`, `zod`
-- **Dağıtım:** Çok aşamalı `Dockerfile` (non-root `node:22-alpine`), `docker-compose.yml`, Coolify hazır sağlık kontrolü (`/api/health`)
+- **Deployment:** Multi-stage `Dockerfile` (non-root `node:22-alpine`), `docker-compose.yml`, Coolify-ready health check (`/api/health`)
 
 ---
 
-## Hızlı Başlangıç (Yerel Kurulum)
+## Quick Start (Local Development)
 
-### Gereksinimler
-- **Node.js 22+** (yerel TypeScript yürütmesi için 22.18+ önerilir)
+### Prerequisites
+- **Node.js 22+** (22.18+ recommended for native TypeScript execution in production)
 
-### 1. Kurulum ve Çalıştırma
+### 1. Install & Run
 ```bash
 git clone <repo-url>
-cd <repo-klasoru>
+cd <repo-folder>
 npm install
 cp .env.example .env
 npm run dev
 ```
 
-Uygulama varsayılan olarak **`http://localhost:3000`** adresinde açılır:
-- **Stüdyo Arayüzü:** `http://localhost:3000`
-- **Sağlık Kontrolü:** `http://localhost:3000/api/health`
-- **MCP Ucu:** `http://localhost:3000/mcp`
+The server starts on **`http://localhost:3000`** by default:
+- **Studio UI:** `http://localhost:3000`
+- **Health Check:** `http://localhost:3000/api/health`
+- **MCP Endpoint:** `http://localhost:3000/mcp`
 
-### 2. Üretim Derlemesi
+### 2. Production Build
 ```bash
 npm run build
 NODE_ENV=production npm start
@@ -83,33 +85,33 @@ NODE_ENV=production npm start
 
 ---
 
-## Ortam Değişkenleri (`.env.example`)
+## Environment Variables (`.env.example`)
 
-Tüm değişkenler **isteğe bağlıdır**; sadece kullandığınız özellikleri açmak için tanımlayabilirsiniz:
+All variables are **optional** — configure only the capabilities you need:
 
-| Değişken | Varsayılan | Açıklama |
+| Variable | Default | Description |
 | :--- | :--- | :--- |
-| `PORT` | `3000` | Sunucunun dinleyeceği HTTP portu |
-| `APP_URL` | *(otomatik)* | Uygulamanın dış erişim adresi (örn. `https://studio.alanadiniz.com`) — MCP ses indirme linkleri için |
-| `GEMINI_API_KEY` | *(boş)* | Yalnızca **Google Gemini** sağlayıcısını kullanmak istiyorsanız gereklidir |
-| `MCP_API_KEY` | *(boş)* | Doluysa `POST /mcp` ucu `Authorization: Bearer <MCP_API_KEY>` doğrulaması ister |
+| `PORT` | `3000` | HTTP port the server listens on |
+| `APP_URL` | *(auto)* | Public URL of your deployment (e.g. `https://studio.example.com`) so MCP audio links resolve to your domain |
+| `GEMINI_API_KEY` | *(empty)* | Required only if you use **Google Gemini** in YouTube SEO Studio |
+| `MCP_API_KEY` | *(empty)* | When set, `POST /mcp` requires `Authorization: Bearer <MCP_API_KEY>` |
 
-> **Not:** OpenAI-Compatible sağlayıcılar (Ollama, LM Studio, OpenRouter, Groq vb.) ortam değişkenine bağlı değildir; doğrudan uygulamadaki **AI Ayarları** ekranından eklenir.
+> **Note:** OpenAI-Compatible providers (Ollama, LM Studio, OpenRouter, Groq, etc.) do not require `.env` configuration — add and switch them directly from the **AI Settings** screen.
 
 ---
 
-## Docker & Coolify ile Dağıtım
+## Docker & Coolify Deployment
 
-### Coolify (Önerilen: Dockerfile)
-1. Reponuzu Coolify içinde **New Resource → Git Repository** olarak ekleyin.
-2. **Build Pack** olarak **Dockerfile** (veya **Docker Compose**) seçin.
-3. **Ports Exposes** değerini `3000` bırakın ve alan adınızı tanımlayın.
-4. Gerekliyse `APP_URL`, `GEMINI_API_KEY` ve `MCP_API_KEY` ortam değişkenlerini ekleyin.
-5. **Deploy** butonuna basın. Coolify dahili `/api/health` sağlık kontrolüyle kesintisiz yayınlar.
+### Coolify (Recommended: Dockerfile)
+1. Add your repository in Coolify under **New Resource → Git Repository**.
+2. Choose **Dockerfile** (or **Docker Compose**) as the **Build Pack**.
+3. Keep **Ports Exposes** set to `3000` and assign your domain.
+4. Optionally configure `APP_URL`, `GEMINI_API_KEY`, and `MCP_API_KEY` in Environment Variables.
+5. Click **Deploy**. Coolify automatically uses `/api/health` for zero-downtime rollouts.
 
-> **Docker içinden yerel Ollama / LM Studio erişimi:** Konteyner içinden ana makinedeki servise bağlanmak için **AI Ayarları** ekranında `http://host.docker.internal:11434/v1` (Ollama) veya `http://host.docker.internal:1234/v1` (LM Studio) kullanabilirsiniz.
+> **Connecting to host Ollama / LM Studio from Docker:** Inside **AI Settings**, use `http://host.docker.internal:11434/v1` (Ollama) or `http://host.docker.internal:1234/v1` (LM Studio) instead of `localhost`.
 
-### Lokal Docker ile Çalıştırma
+### Run Locally with Docker
 ```bash
 docker build -t aetherdsp-studio .
 docker run --rm -p 3000:3000 \
@@ -118,13 +120,13 @@ docker run --rm -p 3000:3000 \
   aetherdsp-studio
 ```
 
-Daha fazla Coolify detayı için [`DEPLOY_COOLIFY.md`](./DEPLOY_COOLIFY.md) dosyasına göz atabilirsiniz.
+See [`DEPLOY_COOLIFY.md`](./DEPLOY_COOLIFY.md) for additional Coolify deployment notes.
 
 ---
 
-## MCP İstemci Bağlantı Örneği
+## MCP Client Configuration Example
 
-Cursor, Claude veya Streamable HTTP destekleyen MCP istemcilerinize şu yapılandırmayı ekleyebilirsiniz:
+Add the following server entry to Cursor, Claude, or any Streamable HTTP MCP client:
 
 ```json
 {
@@ -138,33 +140,35 @@ Cursor, Claude veya Streamable HTTP destekleyen MCP istemcilerinize şu yapılan
   }
 }
 ```
-*(Sunucuda `MCP_API_KEY` tanımlı değilse `headers` bölümünü kaldırabilirsiniz.)*
+*(Omit `headers` if `MCP_API_KEY` is not set on the server.)*
 
 ---
 
-## Güvenlik ve Herkese Açık Yayın Notları
+## Security & Public Deployment Notes
 
-- **Gizli Anahtar Ayrımı:** Gerçek API anahtarları hiçbir zaman repoya veya tarayıcı `localStorage` depolamasına yazılmaz; `.env*` dosyaları `.gitignore` ve `.dockerignore` ile hariç tutulur.
-- **OpenAI-Compatible Anahtarlar:** Ekrandan girilen API anahtarları yalnızca çalışma süresince sunucu belleğinde tutulur ve istemciye açık metin olarak geri döndürülmez.
-- **Herkese Açık Sunucuda Yayınlama (Coolify / VPS):** Yerel Ollama ve LM Studio entegrasyonu için `http://` ve yerel ağ hedefleri desteklenmektedir (bulut meta veri adresleri engellidir). Uygulamayı internete açık bir alan adında yayınlayacaksanız:
-  1. `MCP_API_KEY` ortam değişkenini güçlü bir anahtarla tanımlayın.
-  2. Coolify / ters vekil (Traefik, Caddy, Cloudflare Access, Basic Auth vb.) katmanında erişim koruması etkinleştirin.
+- **Per-Browser Provider & Key Isolation:** All OpenAI-Compatible provider configs and API keys entered in **AI Settings** (Ollama, LM Studio, OpenAI, OpenRouter, Gemini OpenAI-Compat, Groq, DeepSeek, etc.) are stored strictly in your own browser's `localStorage`. They are **never** stored in shared server memory, never visible to other visitors, and persist across server restarts and Coolify redeploys.
+- **Stateless Server Proxy:** Backend routes (`/api/seo/generate`, `/api/ai/profiles/fetch-models`, `/api/ai/profiles/test`) only forward the calling browser's request ephemerally to avoid CORS restrictions—they never retain, share, or log visitor API keys.
+- **Clean Repo & Optional Server Env:** `.env*` files are excluded via `.gitignore` and `.dockerignore`. Optional server-side `GEMINI_API_KEY` is only needed if you want to offer built-in Google Gemini without visitor keys.
+- **Exposing Publicly (Coolify / VPS):** Because local `http://` and LAN endpoints are enabled for Ollama and LM Studio workflows (while cloud metadata addresses remain blocked), if you deploy this app on a public internet domain you should:
+  1. Set a strong `MCP_API_KEY` environment variable.
+  2. Put access control (Coolify Basic Auth, Traefik/Caddy middleware, Cloudflare Access, etc.) in front of the application.
 
 ---
 
-## Proje Yapısı
+## Project Structure
 
 ```text
-├── server.ts                 # Express sunucusu, REST API ve /mcp Streamable HTTP ucu
+├── server.ts                 # Express server, REST APIs, and /mcp Streamable HTTP endpoint
 ├── server/
-│   ├── aiProviders.ts        # Gemini + OpenAI-Compatible sağlayıcı yöneticisi
-│   ├── mcpServer.ts          # MCP araç ve kaynak tanımları
-│   └── proceduralAudio.ts    # Sunucu tarafı 48kHz prosedürel WAV sentez motoru
+│   ├── aiProviders.ts        # Gemini + OpenAI-Compatible provider manager
+│   ├── mcpServer.ts          # MCP tool and resource definitions
+│   └── proceduralAudio.ts    # Server-side 48 kHz procedural WAV synthesis engine
 ├── src/
-│   ├── audio/                # Web Audio DSP motoru, WAV dışa aktarıcı, FFmpeg üretici
-│   ├── components/           # Mikser, Dışa Aktarım, YouTube SEO, Gelir, MCP, Ayarlar
-│   └── data/                 # 16 motor tanımı, şablonlar ve TR/EN dil sözlüğü
-├── Dockerfile                # Çok aşamalı non-root Node 22 Alpine üretim imajı
-├── docker-compose.yml        # Coolify uyumlu Compose dosyası
-└── DEPLOY_COOLIFY.md         # Coolify & Docker dağıtım rehberi
+│   ├── audio/                # Web Audio DSP engine, WAV exporter, FFmpeg pipeline builder
+│   ├── components/           # Mixer, Export, YouTube Studio, Revenue, MCP, Settings views
+│   └── data/                 # 16 engine specs, presets, and TR/EN translations
+├── Dockerfile                # Multi-stage non-root Node 22 Alpine production image
+├── docker-compose.yml        # Coolify-compatible Compose definition
+├── DEPLOY_COOLIFY.md         # Coolify & Docker deployment guide
+└── README.tr.md              # Turkish documentation (Türkçe README)
 ```

@@ -100,14 +100,13 @@ export interface OpenAiCompatPreset {
   suggestedModels: string[];
 }
 
-export interface PublicOpenAiProfile {
+export interface ClientOpenAiProfile {
   id: string;
   name: string;
   baseUrl: string;
   defaultModel: string;
   models: string[];
-  hasApiKey: boolean;
-  keyHint: string;
+  apiKey: string;
   updatedAt: string;
 }
 
@@ -118,7 +117,7 @@ export interface AiSettingsPayload {
   geminiConfigured: boolean;
   geminiModels: Array<{ id: string; label: string }>;
   presets: OpenAiCompatPreset[];
-  profiles: PublicOpenAiProfile[];
+  profiles: ClientOpenAiProfile[];
 }
 
 export interface SeoPackage {

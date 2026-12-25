@@ -5,11 +5,10 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import {
-  aiProviderManager,
   callGeminiJson,
   callOpenAiCompatJson,
   fetchOpenAiCompatModels,
-  validateSafeExternalBaseUrl,
+  getStaticAiCatalog,
   type AiProviderKind,
 } from "./server/aiProviders.ts";
 import { createAetherMcpServer, MCP_TOOL_CATALOG } from "./server/mcpServer.ts";
@@ -37,7 +36,9 @@ interface SeoRequestBody {
   targetAudience?: string;
   layers?: SeoLayerInput[];
   provider?: AiProviderKind;
-  profileId?: string;
+  providerLabel?: string;
+  baseUrl?: string;
+  apiKey?: string;
   model?: string;
 }
 
@@ -229,92 +230,22 @@ async function startServer() {
   });
 
   // ---------------------------------------------------------------------------
-  // AI Provider Settings (Gemini + OpenAI-Compatible Profiles & Model Discovery)
+  // Stateless AI Provider Catalog & Per-Request Proxy Routes
+  // (No visitor profiles or API keys are ever stored in server memory.)
   // ---------------------------------------------------------------------------
   app.get("/api/ai/settings", (_req, res) => {
-    res.json(aiProviderManager.getPublicSettings());
-  });
-
-  app.put("/api/ai/settings/defaults", (req, res) => {
-    const body = (req.body ?? {}) as {
-      defaultProvider?: AiProviderKind;
-      defaultGeminiModel?: string;
-      defaultOpenAiProfileId?: string | null;
-    };
-    aiProviderManager.setDefaults(body);
-    res.json(aiProviderManager.getPublicSettings());
-  });
-
-  app.post("/api/ai/profiles", async (req, res) => {
-    try {
-      const body = (req.body ?? {}) as {
-        id?: string;
-        name?: string;
-        baseUrl?: string;
-        defaultModel?: string;
-        models?: string[];
-        apiKey?: string;
-      };
-
-      const baseUrl = String(body.baseUrl || "").trim();
-      const defaultModel = String(body.defaultModel || "").trim();
-      if (!baseUrl || !defaultModel) {
-        res.status(400).json({ error: "Base URL and Default Model are required." });
-        return;
-      }
-
-      await validateSafeExternalBaseUrl(baseUrl);
-
-      const profile = aiProviderManager.upsertProfile({
-        id: typeof body.id === "string" ? body.id : undefined,
-        name: String(body.name || "OpenAI Compatible"),
-        baseUrl,
-        defaultModel,
-        models: Array.isArray(body.models) ? body.models.map(String) : undefined,
-        apiKey: typeof body.apiKey === "string" ? body.apiKey : undefined,
-      });
-
-      res.json({
-        profile,
-        settings: aiProviderManager.getPublicSettings(),
-      });
-    } catch (err) {
-      res.status(400).json({
-        error: err instanceof Error ? err.message : "Invalid provider configuration.",
-      });
-    }
-  });
-
-  app.delete("/api/ai/profiles/:id", (req, res) => {
-    const id = req.params.id || "";
-    if (!UUID_REGEX.test(id)) {
-      res.status(400).json({ error: "Invalid profile ID." });
-      return;
-    }
-    const deleted = aiProviderManager.deleteProfile(id);
-    if (!deleted) {
-      res.status(404).json({ error: "Profile not found." });
-      return;
-    }
-    res.json({ deleted: true, settings: aiProviderManager.getPublicSettings() });
+    res.json(getStaticAiCatalog());
   });
 
   app.post("/api/ai/profiles/fetch-models", async (req, res) => {
     try {
       const body = (req.body ?? {}) as {
-        profileId?: string;
         baseUrl?: string;
         apiKey?: string;
       };
 
-      const existing = body.profileId
-        ? aiProviderManager.getProfile(body.profileId)
-        : undefined;
-      const baseUrl = (body.baseUrl?.trim() || existing?.baseUrl || "").trim();
-      const apiKey =
-        typeof body.apiKey === "string" && body.apiKey.trim().length > 0
-          ? body.apiKey.trim()
-          : existing?.apiKey || "";
+      const baseUrl = String(body.baseUrl || "").trim();
+      const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
 
       if (!baseUrl) {
         res.status(400).json({ error: "Base URL is required to fetch models." });
@@ -322,14 +253,7 @@ async function startServer() {
       }
 
       const models = await fetchOpenAiCompatModels(baseUrl, apiKey);
-      if (existing) {
-        aiProviderManager.updateProfileModels(existing.id, models);
-      }
-
-      res.json({
-        models,
-        settings: aiProviderManager.getPublicSettings(),
-      });
+      res.json({ models });
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : "Failed to fetch models.",
@@ -340,21 +264,14 @@ async function startServer() {
   app.post("/api/ai/profiles/test", async (req, res) => {
     try {
       const body = (req.body ?? {}) as {
-        profileId?: string;
         baseUrl?: string;
         apiKey?: string;
         model?: string;
       };
 
-      const existing = body.profileId
-        ? aiProviderManager.getProfile(body.profileId)
-        : undefined;
-      const baseUrl = (body.baseUrl?.trim() || existing?.baseUrl || "").trim();
-      const apiKey =
-        typeof body.apiKey === "string" && body.apiKey.trim().length > 0
-          ? body.apiKey.trim()
-          : existing?.apiKey || "";
-      const model = (body.model?.trim() || existing?.defaultModel || "").trim();
+      const baseUrl = String(body.baseUrl || "").trim();
+      const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+      const model = String(body.model || "").trim();
 
       if (!baseUrl || !model) {
         res.status(400).json({ error: "Base URL and Model are required to test connection." });
@@ -494,40 +411,40 @@ Ensure "chapters" has 5 to 6 entries distributed across the exact ${durationSeco
         ],
       };
 
-      const settings = aiProviderManager.getPublicSettings();
       const chosenProvider: AiProviderKind =
-        body.provider === "openai_compatible" || body.provider === "gemini"
-          ? body.provider
-          : settings.defaultProvider;
+        body.provider === "openai_compatible" ? "openai_compatible" : "gemini";
 
       let rawText: string;
       let usedProviderLabel: string;
       let usedModel: string;
 
       if (chosenProvider === "openai_compatible") {
-        const profileId =
-          body.profileId || settings.defaultOpenAiProfileId || "";
-        const profile = profileId ? aiProviderManager.getProfile(profileId) : undefined;
-        if (!profile) {
+        const baseUrl = String(body.baseUrl || "").trim();
+        const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+        const model = String(body.model || "").trim();
+
+        if (!baseUrl || !model) {
           res.status(400).json({
             error:
               language === "tr"
-                ? "Seçili OpenAI-compatible sağlayıcı bulunamadı. Lütfen Ayarlar sayfasından bir sağlayıcı ekleyin."
-                : "No OpenAI-compatible provider configured. Please add a provider in Settings.",
+                ? "Seçili OpenAI-compatible sağlayıcı bilgileri eksik. Lütfen AI Ayarları sayfasından sağlayıcı ekleyin."
+                : "Missing OpenAI-compatible provider configuration. Please configure a provider in AI Settings.",
           });
           return;
         }
-        usedModel = body.model?.trim() || profile.defaultModel;
-        usedProviderLabel = profile.name;
+        usedModel = model;
+        usedProviderLabel =
+          String(body.providerLabel || "OpenAI Compatible").trim().slice(0, 60) ||
+          "OpenAI Compatible";
         rawText = await callOpenAiCompatJson({
-          baseUrl: profile.baseUrl,
-          apiKey: profile.apiKey,
+          baseUrl,
+          apiKey,
           model: usedModel,
           systemInstruction,
           userPrompt: prompt,
         });
       } else {
-        usedModel = body.model?.trim() || settings.defaultGeminiModel;
+        usedModel = body.model?.trim() || "gemini-helium";
         usedProviderLabel = "Google Gemini";
         rawText = await callGeminiJson({
           model: usedModel,
