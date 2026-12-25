@@ -169,6 +169,7 @@ async function startServer() {
   // Studio Companion Endpoints for MCP Inspection & Live Generated Audio Feed
   // ---------------------------------------------------------------------------
   app.get("/api/mcp/info", (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
     const baseUrl = resolvePublicBaseUrl(req);
     res.json({
       serverName: "aetherdsp-studio",
@@ -187,6 +188,7 @@ async function startServer() {
   });
 
   app.get("/api/mcp/renders", (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
     const baseUrl = resolvePublicBaseUrl(req);
     const items = mcpRenderStore.listMetadata().map((item) => ({
       ...item,
@@ -201,9 +203,9 @@ async function startServer() {
       res.status(400).json({ error: "Invalid render ID format." });
       return;
     }
-    const record = mcpRenderStore.get(id);
+    const record = mcpRenderStore.getOrSynthesize(id);
     if (!record) {
-      res.status(404).json({ error: "Generated audio render not found or expired." });
+      res.status(404).json({ error: "Generated audio render not found." });
       return;
     }
     res.setHeader("Content-Type", "audio/wav");

@@ -1,4 +1,6 @@
 import crypto from "crypto";
+import fs from "fs";
+import path from "path";
 
 export const ENGINE_TYPES = [
   "white",
@@ -749,50 +751,161 @@ export function renderProceduralMixServer(input: ServerRenderInput): StoredRende
   };
 }
 
+export type StoredRenderMeta = Omit<StoredRenderRecord, "wavBuffer">;
+
 /**
- * Bounded in-memory LRU store for MCP-generated audio renders (prevents memory exhaustion).
+ * Persistent recipe-schema store + bounded in-memory LRU WAV cache.
+ * - Recipe schemas (layers, seed, filters, timing, ffmpegCommand) are tiny JSON objects
+ *   persisted to disk (`data/mcp-recipes.json`) so MCP creations survive restarts & redeploys.
+ * - Large WAV PCM buffers are kept in a bounded 96 MB RAM LRU cache and transparently
+ *   re-synthesized from the deterministic seed & layers if evicted or after a restart.
  */
-const MAX_RENDERS = 10;
-const MAX_TOTAL_BYTES = 96 * 1024 * 1024; // 96 MB strict cap
+const MAX_PERSISTED_RECIPES = 100;
+const MAX_CACHED_WAVS = 10;
+const MAX_TOTAL_WAV_BYTES = 96 * 1024 * 1024; // 96 MB strict RAM cap
+
+function resolveRecipesFilePath(): string {
+  const dataDir = path.resolve(
+    process.env.AETHERDSP_DATA_DIR?.trim() || path.join(process.cwd(), "data")
+  );
+  return path.join(dataDir, "mcp-recipes.json");
+}
 
 class RenderStore {
-  private items = new Map<string, StoredRenderRecord>();
+  private recipes = new Map<string, StoredRenderMeta>();
+  private wavCache = new Map<string, Buffer>();
+  private readonly filePath: string;
 
-  private getTotalBytes(): number {
+  constructor() {
+    this.filePath = resolveRecipesFilePath();
+    this.loadFromDisk();
+  }
+
+  private loadFromDisk(): void {
+    try {
+      if (!fs.existsSync(this.filePath)) return;
+      const raw = fs.readFileSync(this.filePath, "utf8");
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return;
+      for (const item of parsed) {
+        if (
+          item &&
+          typeof item.id === "string" &&
+          typeof item.name === "string" &&
+          Array.isArray(item.layers)
+        ) {
+          this.recipes.set(item.id, item as StoredRenderMeta);
+        }
+      }
+    } catch (err) {
+      console.warn("[mcpRenderStore] Could not read persisted recipes:", err);
+    }
+  }
+
+  private saveToDisk(): void {
+    try {
+      const dir = path.dirname(this.filePath);
+      fs.mkdirSync(dir, { recursive: true });
+      const list = Array.from(this.recipes.values());
+      const tmpPath = `${this.filePath}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(list, null, 2), "utf8");
+      fs.renameSync(tmpPath, this.filePath);
+    } catch (err) {
+      console.warn("[mcpRenderStore] Could not persist recipes to disk:", err);
+    }
+  }
+
+  private getTotalCachedWavBytes(): number {
     let total = 0;
-    for (const item of this.items.values()) {
-      total += item.sizeBytes;
+    for (const buf of this.wavCache.values()) {
+      total += buf.length;
     }
     return total;
   }
 
-  public add(record: StoredRenderRecord): void {
-    this.items.set(record.id, record);
+  private putWavCache(id: string, wavBuffer: Buffer): void {
+    this.wavCache.delete(id);
+    this.wavCache.set(id, wavBuffer);
     while (
-      this.items.size > MAX_RENDERS ||
-      (this.items.size > 1 && this.getTotalBytes() > MAX_TOTAL_BYTES)
+      this.wavCache.size > MAX_CACHED_WAVS ||
+      (this.wavCache.size > 1 && this.getTotalCachedWavBytes() > MAX_TOTAL_WAV_BYTES)
     ) {
-      const oldestKey = this.items.keys().next().value;
+      const oldestKey = this.wavCache.keys().next().value;
       if (oldestKey) {
-        this.items.delete(oldestKey);
+        this.wavCache.delete(oldestKey);
       } else {
         break;
       }
     }
   }
 
-  public get(id: string): StoredRenderRecord | undefined {
-    return this.items.get(id);
+  public add(record: StoredRenderRecord): void {
+    const { wavBuffer, ...meta } = record;
+    this.recipes.delete(meta.id);
+    this.recipes.set(meta.id, meta);
+
+    while (this.recipes.size > MAX_PERSISTED_RECIPES) {
+      const oldestRecipeId = this.recipes.keys().next().value;
+      if (oldestRecipeId) {
+        this.recipes.delete(oldestRecipeId);
+        this.wavCache.delete(oldestRecipeId);
+      } else {
+        break;
+      }
+    }
+
+    this.putWavCache(meta.id, wavBuffer);
+    this.saveToDisk();
+  }
+
+  public get(id: string): StoredRenderMeta | undefined {
+    return this.recipes.get(id);
+  }
+
+  public getOrSynthesize(id: string): StoredRenderRecord | undefined {
+    const meta = this.recipes.get(id);
+    if (!meta) return undefined;
+
+    const cached = this.wavCache.get(id);
+    if (cached) {
+      // Refresh LRU position
+      this.wavCache.delete(id);
+      this.wavCache.set(id, cached);
+      return { ...meta, wavBuffer: cached };
+    }
+
+    // Re-synthesize deterministically from the persisted recipe schema + seed
+    const regenerated = renderProceduralMixServer({
+      name: meta.name,
+      layers: meta.layers,
+      renderSeconds: meta.renderSeconds,
+      targetDurationSeconds: meta.targetDurationSeconds,
+      fadeInSec: meta.fadeInSec,
+      fadeOutSec: meta.fadeOutSec,
+      crossfadeSec: meta.crossfadeSec,
+      seed: meta.seed,
+      masterVolume: meta.masterVolume,
+      source: meta.source,
+    });
+    this.putWavCache(id, regenerated.wavBuffer);
+    return {
+      ...meta,
+      sizeBytes: regenerated.wavBuffer.length,
+      wavBuffer: regenerated.wavBuffer,
+    };
   }
 
   public delete(id: string): boolean {
-    return this.items.delete(id);
+    const existed = this.recipes.delete(id);
+    this.wavCache.delete(id);
+    if (existed) {
+      this.saveToDisk();
+    }
+    return existed;
   }
 
-  public listMetadata(): Array<Omit<StoredRenderRecord, "wavBuffer">> {
-    return Array.from(this.items.values())
-      .reverse()
-      .map(({ wavBuffer: _wav, ...meta }) => meta);
+  public listMetadata(): StoredRenderMeta[] {
+    return Array.from(this.recipes.values()).reverse();
   }
 }
 

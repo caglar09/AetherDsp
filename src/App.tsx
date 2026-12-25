@@ -618,6 +618,17 @@ export default function App() {
                   handleLoadRecipe(next);
                   setActiveTab("mixer");
                 }}
+                onSaveRecipeToLibrary={(next) => {
+                  const saved: SoundRecipe = {
+                    ...next,
+                    id: `local-mcp-${Date.now()}`,
+                    isBuiltIn: false,
+                    createdAt: new Date().toISOString(),
+                    layers: next.layers.map((l) => ({ ...l })),
+                  };
+                  setSavedRecipes((prev) => [saved, ...prev]);
+                  notify(t.toast.recipeSaved);
+                }}
                 onNotify={notify}
               />
             )}

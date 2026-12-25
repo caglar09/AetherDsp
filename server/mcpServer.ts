@@ -284,6 +284,9 @@ export function createAetherMcpServer(baseUrl: string): McpServer {
       });
 
       mcpRenderStore.add(record);
+      console.log(
+        `[/mcp] Saved recipe "${record.name}" (${record.id}, ${record.layers.length} layers, ${record.renderSeconds}s, seed #${record.seed})`
+      );
 
       const cleanBase = baseUrl.replace(/\/+$/, "");
       const downloadUrl = `${cleanBase}/api/mcp/renders/${record.id}`;

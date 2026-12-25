@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  BookmarkPlus,
   Check,
+  Code2,
   Copy,
   Download,
   Play,
@@ -52,6 +54,7 @@ interface McpStudioViewProps {
   language: Language;
   t: UiStrings;
   onLoadRecipeToMixer: (next: SoundRecipe) => void;
+  onSaveRecipeToLibrary: (next: SoundRecipe) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -60,12 +63,14 @@ export function McpStudioView({
   language,
   t,
   onLoadRecipeToMixer,
+  onSaveRecipeToLibrary,
   onNotify,
 }: McpStudioViewProps) {
   const [info, setInfo] = useState<McpServerInfo | null>(null);
   const [renders, setRenders] = useState<McpRenderItem[]>([]);
   const [configTab, setConfigTab] = useState<"json" | "curl">("json");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [expandedSchemaId, setExpandedSchemaId] = useState<string | null>(null);
 
   const [testSeconds, setTestSeconds] = useState<number>(10);
   const [isTesting, setIsTesting] = useState(false);
@@ -75,8 +80,8 @@ export function McpStudioView({
   const fetchMcpData = useCallback(async () => {
     try {
       const [infoRes, rendersRes] = await Promise.all([
-        fetch("/api/mcp/info"),
-        fetch("/api/mcp/renders"),
+        fetch("/api/mcp/info", { cache: "no-store" }),
+        fetch("/api/mcp/renders", { cache: "no-store" }),
       ]);
       if (infoRes.ok) {
         const infoJson = (await infoRes.json()) as McpServerInfo;
@@ -93,8 +98,22 @@ export function McpStudioView({
 
   useEffect(() => {
     fetchMcpData();
-    const interval = window.setInterval(fetchMcpData, 8000);
-    return () => window.clearInterval(interval);
+    const interval = window.setInterval(fetchMcpData, 4000);
+    const handleFocus = () => {
+      fetchMcpData();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        fetchMcpData();
+      }
+    };
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
   }, [fetchMcpData]);
 
   const endpointUrl = useMemo(() => {
@@ -251,34 +270,39 @@ export function McpStudioView({
     }
   };
 
+  const buildSoundRecipeFromRender = (item: McpRenderItem): SoundRecipe => ({
+    id: `mcp-${item.id}`,
+    name: item.name,
+    nameEn: item.name,
+    category: "mcp",
+    durationSeconds: item.targetDurationSeconds,
+    fadeInSec: item.fadeInSec,
+    fadeOutSec: item.fadeOutSec,
+    crossfadeSec: item.crossfadeSec,
+    seed: item.seed,
+    masterVolume: item.masterVolume,
+    createdAt: item.createdAt,
+    isBuiltIn: false,
+    layers: item.layers.map((l, idx) => ({
+      id: `mcp-loaded-${idx}-${Date.now()}`,
+      engineType: l.engineType as EngineType,
+      volume: l.volume,
+      pan: l.pan,
+      lowpassHz: l.lowpassHz,
+      highpassHz: l.highpassHz,
+      modulation: l.modulation,
+      muted: false,
+      solo: false,
+    })),
+  });
+
   const handleLoadIntoMixer = (item: McpRenderItem) => {
-    const nextRecipe: SoundRecipe = {
-      id: `mcp-${item.id}`,
-      name: item.name,
-      nameEn: item.name,
-      category: "mcp",
-      durationSeconds: item.targetDurationSeconds,
-      fadeInSec: item.fadeInSec,
-      fadeOutSec: item.fadeOutSec,
-      crossfadeSec: item.crossfadeSec,
-      seed: item.seed,
-      masterVolume: item.masterVolume,
-      createdAt: item.createdAt,
-      isBuiltIn: false,
-      layers: item.layers.map((l, idx) => ({
-        id: `mcp-loaded-${idx}-${Date.now()}`,
-        engineType: l.engineType as EngineType,
-        volume: l.volume,
-        pan: l.pan,
-        lowpassHz: l.lowpassHz,
-        highpassHz: l.highpassHz,
-        modulation: l.modulation,
-        muted: false,
-        solo: false,
-      })),
-    };
-    onLoadRecipeToMixer(nextRecipe);
+    onLoadRecipeToMixer(buildSoundRecipeFromRender(item));
     onNotify(t.toast.mcpLoadedToMixer);
+  };
+
+  const handleSaveToLibrary = (item: McpRenderItem) => {
+    onSaveRecipeToLibrary(buildSoundRecipeFromRender(item));
   };
 
   return (
@@ -494,59 +518,128 @@ export function McpStudioView({
           </div>
         ) : (
           <div className="divide-y divide-[#252B38]">
-            {renders.map((item) => (
-              <div
-                key={item.id}
-                className="px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="text-sm font-semibold text-[#F1F5F9] truncate">
-                    {item.name}
+            {renders.map((item) => {
+              const isExpanded = expandedSchemaId === item.id;
+              const schemaJson = JSON.stringify(
+                {
+                  id: item.id,
+                  name: item.name,
+                  seed: item.seed,
+                  renderSeconds: item.renderSeconds,
+                  targetDurationSeconds: item.targetDurationSeconds,
+                  masterVolume: item.masterVolume,
+                  fadeInSec: item.fadeInSec,
+                  fadeOutSec: item.fadeOutSec,
+                  crossfadeSec: item.crossfadeSec,
+                  layers: item.layers,
+                },
+                null,
+                2
+              );
+              return (
+                <div key={item.id} className="px-5 py-4 space-y-3">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div className="min-w-0 space-y-1">
+                      <div className="text-sm font-semibold text-[#F1F5F9] truncate">
+                        {item.name}
+                      </div>
+                      <div className="text-xs font-mono text-[#94A3B8] tabular-nums">
+                        {item.renderSeconds}s WAV · {formatBytes(item.sizeBytes)} ·{" "}
+                        {item.layers.length} {t.sidebar.layersCount} · Seed #{item.seed} ·{" "}
+                        Target {formatDurationHuman(item.targetDurationSeconds, language)}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <audio
+                        controls
+                        preload="none"
+                        src={`/api/mcp/renders/${item.id}`}
+                        className="h-9 max-w-[240px]"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() => handleLoadIntoMixer(item)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#F1F5F9] bg-[#181C25] border border-[#252B38] rounded-md hover:border-[#E59A38] transition-colors whitespace-nowrap"
+                      >
+                        <Sliders className="w-3.5 h-3.5 text-[#E59A38]" />
+                        <span>{t.mcpView.loadInMixer}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleSaveToLibrary(item)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#CBD5E1] bg-[#181C25] border border-[#252B38] rounded-md hover:border-[#E59A38] hover:text-[#F1F5F9] transition-colors whitespace-nowrap"
+                      >
+                        <BookmarkPlus className="w-3.5 h-3.5 text-[#E59A38]" />
+                        <span>{t.mcpView.saveToLibrary}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedSchemaId((prev) => (prev === item.id ? null : item.id))
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#CBD5E1] bg-[#181C25] border border-[#252B38] rounded-md hover:border-[#3A4358] transition-colors whitespace-nowrap"
+                      >
+                        <Code2 className="w-3.5 h-3.5" />
+                        <span>
+                          {isExpanded ? t.mcpView.hideSchema : t.mcpView.viewSchema}
+                        </span>
+                      </button>
+
+                      <a
+                        href={`/api/mcp/renders/${item.id}`}
+                        download={item.fileName}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#CBD5E1] bg-[#181C25] border border-[#252B38] rounded-md hover:border-[#3A4358] transition-colors whitespace-nowrap"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>{t.mcpView.downloadWav}</span>
+                      </a>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteRender(item.id)}
+                        aria-label={t.mcpView.deleteRender}
+                        className="p-2 text-[#64748B] hover:text-[#EF4444] transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="text-xs font-mono text-[#94A3B8] tabular-nums">
-                    {item.renderSeconds}s WAV · {formatBytes(item.sizeBytes)} ·{" "}
-                    {item.layers.length} {t.sidebar.layersCount} · Seed #{item.seed} ·{" "}
-                    Target {formatDurationHuman(item.targetDurationSeconds, language)}
-                  </div>
+
+                  {isExpanded && (
+                    <div className="rounded-md bg-[#0B0D11] border border-[#252B38] overflow-hidden">
+                      <div className="flex items-center justify-between px-3.5 py-2 border-b border-[#252B38] text-xs">
+                        <span className="font-mono text-[#64748B]">
+                          recipe-schema.json
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => copyValue(`schema-${item.id}`, schemaJson)}
+                          className="inline-flex items-center gap-1 text-[#E59A38] hover:text-[#F0AE52]"
+                        >
+                          {copiedKey === `schema-${item.id}` ? (
+                            <Check className="w-3.5 h-3.5" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {copiedKey === `schema-${item.id}`
+                              ? t.mcpView.copied
+                              : t.mcpView.copySchema}
+                          </span>
+                        </button>
+                      </div>
+                      <pre className="p-3.5 text-[11px] font-mono text-[#CBD5E1] max-h-[240px] overflow-auto leading-relaxed">
+                        <code>{schemaJson}</code>
+                      </pre>
+                    </div>
+                  )}
                 </div>
-
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  <audio
-                    controls
-                    preload="none"
-                    src={`/api/mcp/renders/${item.id}`}
-                    className="h-9 max-w-[260px]"
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() => handleLoadIntoMixer(item)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#F1F5F9] bg-[#181C25] border border-[#252B38] rounded-md hover:border-[#E59A38] transition-colors whitespace-nowrap"
-                  >
-                    <Sliders className="w-3.5 h-3.5 text-[#E59A38]" />
-                    <span>{t.mcpView.loadInMixer}</span>
-                  </button>
-
-                  <a
-                    href={`/api/mcp/renders/${item.id}`}
-                    download={item.fileName}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#CBD5E1] bg-[#181C25] border border-[#252B38] rounded-md hover:border-[#3A4358] transition-colors whitespace-nowrap"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>{t.mcpView.downloadWav}</span>
-                  </a>
-
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteRender(item.id)}
-                    aria-label={t.mcpView.deleteRender}
-                    className="p-2 text-[#64748B] hover:text-[#EF4444] transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

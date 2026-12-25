@@ -8,9 +8,12 @@ services:
       - "3000"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    volumes:
+      - aetherdsp_data:/app/data
     environment:
       NODE_ENV: production
       PORT: "3000"
+      AETHERDSP_DATA_DIR: /app/data
       # Coolify automatically sets domain routing; set APP_URL to your public URL
       # (e.g. https://studio.example.com) so MCP render links use your domain.
       APP_URL: ${APP_URL:-}
@@ -24,3 +27,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+
+volumes:
+  aetherdsp_data:

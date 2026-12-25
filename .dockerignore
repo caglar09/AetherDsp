@@ -13,4 +13,6 @@ coverage
 docker-compose*.yml
 DEPLOY_COOLIFY.md
 README*.md
+data
+
 
